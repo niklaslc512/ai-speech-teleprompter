@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🎬 AI口播提词器</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <style type="text/tailwindcss">
+        @theme {
+            --color-primary: #6366f1;
+            --color-secondary: #ec4899;
+            --color-accent: #10b981;
+        }
+        
+        .teleprompter-text {
+            animation: scroll-up var(--scroll-duration, 10s) linear infinite;
+            animation-play-state: var(--animation-state, paused);
+        }
+        
+        @keyframes scroll-up {
+            from {
+                transform: translateY(100vh);
+            }
+            to {
+                transform: translateY(-100%);
+            }
+        }
+        
+        .sentence {
+            opacity: 0.4;
+            transition: all 0.5s ease;
+            margin: 0.5em 0;
+            padding: 0.2em 0;
+        }
+        
+        .sentence.active {
+            opacity: 1;
+            color: #fbbf24;
+            text-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+            transform: scale(1.05);
+        }
+        
+        .sentence.passed {
+            opacity: 0.6;
+            color: #10b981;
+        }
+        
+        .fullscreen-mode {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 9999;
+            background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%);
+        }
+        
+        .fullscreen-teleprompter {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            align-items: center;
+            height: 100vh;
+            padding: 4rem 2rem 8rem 2rem;
+            overflow-y: auto;
+        }
+        
+        .fullscreen-controls {
+            position: fixed;
+            bottom: 2rem;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 1rem;
+            z-index: 10000;
+        }
+        
+        .countdown-display {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.9);
+            z-index: 10001;
+        }
+        
+        .countdown-number {
+            font-size: 8rem;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 0 0 20px rgba(255, 255, 255, 0.5);
+            animation: countdownPulse 1s ease-in-out infinite;
+        }
+        
+        .countdown-text {
+            font-size: 2rem;
+            color: #ccc;
+            margin-top: 1rem;
+            text-align: center;
+        }
+        
+        @keyframes countdownPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+        }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .glass-effect {
+            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        
+        .emoji-float {
+            animation: float 3s ease-in-out infinite;
+        }
+        
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+    </style>
+</head>
+<body class="gradient-bg min-h-screen">
+    <div id="app" class="min-h-screen flex flex-col">
+        <!-- 头部标题 -->
+        <header class="text-center py-6">
+            <h1 class="text-4xl md:text-6xl font-bold text-white mb-2">
+                <span class="emoji-float inline-block">🎬</span>
+                AI口播提词器
+                <span class="emoji-float inline-block" style="animation-delay: 0.5s;">🎭</span>
+            </h1>
+            <p class="text-white/80 text-lg">让你的口播更流畅，告别卡顿尴尬！</p>
+        </header>
+
+        <!-- 主要内容区域 -->
+        <main class="flex-1 container mx-auto px-4 pb-8">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 h-full">
+                <!-- 左侧：文本输入和控制面板 -->
+                <div class="space-y-6">
+                    <!-- 文本输入区域 -->
+                    <div class="glass-effect rounded-2xl p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-xl font-semibold text-white flex items-center">
+                                <span class="mr-2">📝</span>
+                                输入你的台词
+                            </h2>
+                            <button 
+                                @click="clearScript"
+                                class="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 hover:text-red-200 text-sm transition-all duration-200 flex items-center border border-red-500/30 hover:border-red-500/50"
+                                title="清空所有文案"
+                            >
+                                <span class="mr-1">🗑️</span>
+                                清理
+                            </button>
+                        </div>
+                        <textarea 
+                            v-model="scriptText"
+                            @paste="handleTextareaPaste"
+                            placeholder="在这里输入你的口播内容...\n\n小贴士：\n• 用句号分段，提词器会自动调整节奏\n• 内容越长，滚动越慢哦～\n• 试试输入一些有趣的内容吧！😊"
+                            class="w-full h-64 p-4 rounded-xl bg-white/10 text-white placeholder-white/60 border border-white/20 focus:border-white/40 focus:outline-none resize-none"
+                        ></textarea>
+                    </div>
+
+                    <!-- 控制面板 -->
+                    <div class="glass-effect rounded-2xl p-6">
+                        <h2 class="text-xl font-semibold text-white mb-4 flex items-center">
+                            <span class="mr-2">🎛️</span>
+                            控制面板
+                        </h2>
+                        
+                        <!-- 速度控制 -->
+                        <div class="mb-6">
+                            <label class="block text-white/90 mb-2 flex items-center">
+                                <span class="mr-2">🚀</span>
+                                滚动速度: {{ speed }}x
+                            </label>
+                            <input 
+                                v-model="speed" 
+                                type="range" 
+                                min="0.1" 
+                                max="3" 
+                                step="0.1"
+                                class="w-full h-2 bg-white/20 rounded-lg appearance-none cursor-pointer slider"
+                            >
+                            <div class="flex justify-between text-xs text-white/60 mt-1">
+                                <span>🐌 慢</span>
+                                <span>🏃 快</span>
+                            </div>
+                        </div>
+
+                        <!-- 字体大小控制 -->
+                        <div class="mb-6">
+                            <label class="block text-white/90 mb-2 flex items-center">
+                                <span class="mr-2">🔤</span>
+                                字体大小: {{ fontSize }}px
+                            </label>
+                            <input 
+                                v-model="fontSize" 
+                                type="range" 
+                                min="24" 
+                                max="72" 
+                                step="4"
+                                class="w-full h-2 bg-white/20 rounded-lg appearance-none cursor-pointer slider"
+                            >
+                        </div>
+
+                        <!-- 控制按钮 -->
+                        <div class="flex flex-wrap gap-3">
+                            <button 
+                                @click="togglePlay"
+                                :class="isPlaying ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'"
+                                class="flex-1 min-w-[120px] py-3 px-4 rounded-xl text-white font-semibold transition-all duration-200 transform hover:scale-105 flex items-center justify-center"
+                            >
+                                <span class="mr-2">{{ isPlaying ? '⏸️' : '▶️' }}</span>
+                                {{ isPlaying ? '暂停' : '播放' }}
+                            </button>
+                            
+                            <button 
+                                @click="resetTeleprompter"
+                                class="flex-1 min-w-[120px] py-3 px-4 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-semibold transition-all duration-200 transform hover:scale-105 flex items-center justify-center"
+                            >
+                                <span class="mr-2">🔄</span>
+                                重置
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右侧：提词器显示区域 -->
+                <div class="relative" v-show="!isFullscreen">
+                    <div class="glass-effect rounded-2xl h-full min-h-[500px] overflow-hidden relative">
+                        <div class="absolute top-4 left-4 right-4 z-10 flex justify-between items-center">
+                            <h2 class="text-xl font-semibold text-white flex items-center">
+                                <span class="mr-2">🎯</span>
+                                提词器
+                            </h2>
+                            <button 
+                                @click="toggleFullscreen"
+                                class="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-sm transition-all duration-200 flex items-center"
+                            >
+                                <span class="mr-1">🔍</span>
+                                全屏
+                            </button>
+                        </div>
+                        
+                        <!-- 提词器内容 -->
+                        <div class="absolute inset-0 pt-16 pb-4 px-4">
+                            <div 
+                                v-if="scriptText.trim()"
+                                class="text-white font-medium leading-relaxed text-center h-full overflow-hidden flex flex-col justify-center"
+                                :style="{ fontSize: fontSize + 'px' }"
+                            >
+                                <div 
+                                    v-for="(sentence, index) in sentences" 
+                                    :key="index"
+                                    class="sentence"
+                                    :class="{
+                                        'active': index === currentSentenceIndex && isPlaying,
+                                        'passed': index < currentSentenceIndex && isPlaying
+                                    }"
+                                >
+                                    {{ sentence }}
+                                </div>
+                            </div>
+                            
+                            <!-- 空状态 -->
+                            <div v-else class="flex items-center justify-center h-full text-white/60 text-center">
+                                <div>
+                                    <div class="text-6xl mb-4 emoji-float">🎪</div>
+                                    <p class="text-xl mb-2">还没有台词哦～</p>
+                                    <p class="text-sm">在左侧输入你的精彩内容吧！</p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 渐变遮罩 -->
+                        <div class="absolute top-0 left-0 right-0 h-20 bg-gradient-to-b from-black/30 to-transparent pointer-events-none"></div>
+                        <div class="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-black/30 to-transparent pointer-events-none"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- 底部提示 -->
+        <footer class="text-center py-4 text-white/60">
+            <p class="flex items-center justify-center">
+                <span class="mr-2">💡</span>
+                小贴士：点击全屏按钮进入专业录制模式！
+            </p>
+        </footer>
+        
+        <!-- 全屏模式 -->
+        <div v-if="isFullscreen" class="fullscreen-mode">
+            <!-- 倒计时显示 -->
+            <div v-if="isCountingDown" class="countdown-display">
+                <div class="countdown-number">{{ countdownNumber || 'GO!' }}</div>
+                <div class="countdown-text">准备开始...</div>
+            </div>
+            
+            <div v-else class="fullscreen-teleprompter">
+                <div 
+                    v-if="scriptText.trim()"
+                    class="text-white font-medium leading-relaxed text-center max-w-4xl"
+                    :style="{ fontSize: (fontSize * 1.5) + 'px' }"
+                >
+                    <div 
+                        v-for="(sentence, index) in sentences" 
+                        :key="index"
+                        class="sentence"
+                        :class="{
+                            'active': index === currentSentenceIndex && isPlaying,
+                            'passed': index < currentSentenceIndex && isPlaying
+                        }"
+                    >
+                        {{ sentence }}
+                    </div>
+                </div>
+                
+                <div v-else class="text-white/60 text-center">
+                    <div class="text-8xl mb-6 emoji-float">🎪</div>
+                    <p class="text-3xl mb-4">还没有台词哦～</p>
+                    <p class="text-xl">请先输入内容再进入全屏模式</p>
+                </div>
+            </div>
+            
+            <!-- 全屏控制按钮 -->
+            <div class="fullscreen-controls">
+                <button 
+                    @click="togglePlay"
+                    :class="isPlaying ? 'bg-red-500 hover:bg-red-600' : 'bg-green-500 hover:bg-green-600'"
+                    class="px-4 py-3 rounded-xl text-white font-semibold transition-all duration-200 transform hover:scale-105 flex flex-col items-center glass-effect min-w-[80px]"
+                >
+                    <span class="text-2xl mb-1">{{ isPlaying ? '⏸️' : '▶️' }}</span>
+                    <span class="text-sm">{{ isPlaying ? '暂停' : '播放' }}</span>
+                </button>
+                
+                <button 
+                    @click="resetTeleprompter"
+                    class="px-4 py-3 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-semibold transition-all duration-200 transform hover:scale-105 flex flex-col items-center glass-effect min-w-[80px]"
+                >
+                    <span class="text-2xl mb-1">🔄</span>
+                    <span class="text-sm">重置</span>
+                </button>
+                
+                <button 
+                    @click="toggleFullscreen"
+                    class="px-4 py-3 rounded-xl bg-gray-500 hover:bg-gray-600 text-white font-semibold transition-all duration-200 transform hover:scale-105 flex flex-col items-center glass-effect min-w-[80px]"
+                >
+                    <span class="text-2xl mb-1">🚪</span>
+                    <span class="text-sm">退出</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, computed, onMounted, onUnmounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                // 响应式数据
+                const scriptText = ref('');
+                const isPlaying = ref(false);
+                const speed = ref(1.0);
+                const fontSize = ref(36);
+                const isFullscreen = ref(false);
+                const currentSentenceIndex = ref(0);
+                const isCountingDown = ref(false);
+                const countdownNumber = ref(3);
+                let sentenceTimer = null;
+                let countdownTimer = null;
+
+                // 计算句子数组
+                const sentences = computed(() => {
+                    if (!scriptText.value.trim()) return [];
+                    return scriptText.value
+                        .split(/[。！？.!?]\s*/)
+                        .filter(sentence => sentence.trim().length > 0)
+                        .map(sentence => sentence.trim());
+                });
+
+                // 计算每句话的显示时间（基于字数和速度）
+                const sentenceDisplayTime = computed(() => {
+                    return Math.max(2000, 3000 / speed.value); // 最少2秒，根据速度调整
+                });
+
+                // 滚动到当前句子
+                const scrollToCurrentSentence = () => {
+                    nextTick(() => {
+                        // 在全屏模式下查找活动句子
+                        const activeElement = isFullscreen.value 
+                            ? document.querySelector('.fullscreen-teleprompter .sentence.active')
+                            : document.querySelector('.sentence.active');
+                        
+                        if (activeElement) {
+                            activeElement.scrollIntoView({
+                                behavior: 'smooth',
+                                block: 'center',
+                                inline: 'nearest'
+                            });
+                        }
+                    });
+                };
+
+                // 开始逐句播放
+                const startSentencePlay = () => {
+                    if (currentSentenceIndex.value >= sentences.value.length) {
+                        isPlaying.value = false;
+                        return;
+                    }
+                    
+                    scrollToCurrentSentence();
+                    sentenceTimer = setTimeout(() => {
+                        currentSentenceIndex.value++;
+                        if (isPlaying.value) {
+                            startSentencePlay();
+                        }
+                    }, sentenceDisplayTime.value);
+                };
+
+                // 停止逐句播放
+                const stopSentencePlay = () => {
+                    if (sentenceTimer) {
+                        clearTimeout(sentenceTimer);
+                        sentenceTimer = null;
+                    }
+                };
+
+                // 开始倒计时
+                const startCountdown = () => {
+                    isCountingDown.value = true;
+                    countdownNumber.value = 3;
+                    
+                    const countdown = () => {
+                        if (countdownNumber.value > 0) {
+                            countdownTimer = setTimeout(() => {
+                                countdownNumber.value--;
+                                countdown();
+                            }, 1000);
+                        } else {
+                            isCountingDown.value = false;
+                            isPlaying.value = true;
+                            scrollToCurrentSentence();
+                            startSentencePlay();
+                        }
+                    };
+                    
+                    countdown();
+                };
+
+                // 停止倒计时
+                const stopCountdown = () => {
+                    if (countdownTimer) {
+                        clearTimeout(countdownTimer);
+                        countdownTimer = null;
+                    }
+                    isCountingDown.value = false;
+                    countdownNumber.value = 3;
+                };
+
+                // 切换播放状态
+                const togglePlay = () => {
+                    if (!scriptText.value.trim()) {
+                        alert('请先输入台词内容！🎭');
+                        return;
+                    }
+                    
+                    if (isCountingDown.value) {
+                        // 如果正在倒计时，停止倒计时
+                        stopCountdown();
+                        return;
+                    }
+                    
+                    if (isPlaying.value) {
+                        // 如果正在播放，暂停
+                        isPlaying.value = false;
+                        stopSentencePlay();
+                    } else {
+                        // 开始播放：先进入全屏，然后开始倒计时
+                        if (!isFullscreen.value) {
+                            isFullscreen.value = true;
+                        }
+                        startCountdown();
+                    }
+                };
+
+                // 清理脚本内容
+                const clearScript = () => {
+                    if (scriptText.value.trim() && confirm('确定要清空所有文案吗？')) {
+                        scriptText.value = '';
+                        // 如果正在播放，也重置状态
+                        if (isPlaying.value || isCountingDown.value) {
+                            resetTeleprompter();
+                        }
+                    }
+                };
+
+                // 重置提词器
+                const resetTeleprompter = () => {
+                    isPlaying.value = false;
+                    currentSentenceIndex.value = 0;
+                    stopSentencePlay();
+                    stopCountdown();
+                };
+
+                // 切换全屏模式
+                const toggleFullscreen = () => {
+                    isFullscreen.value = !isFullscreen.value;
+                };
+
+                // 处理文本输入区域的粘贴事件
+                const handleTextareaPaste = (event) => {
+                    // 检查是否还是默认示例文案
+                    const defaultText = `欢迎使用AI口播提词器！🎉
+
+这是一个专为视频创作者设计的工具。帮助你告别录制时的卡顿和忘词尴尬。
+
+你可以调整滚动速度，匹配你的说话节奏。自定义字体大小，适应不同的录制距离。
+
+使用空格键快速暂停和播放。随时重置，重新开始。
+
+现在就试试吧！把这段文字替换成你自己的台词。开始你的精彩表演！🎭✨
+
+记住：自信是最好的提词器！💪`;
+                    
+                    if (scriptText.value === defaultText) {
+                        // 如果是默认文案，清空后再粘贴
+                        setTimeout(() => {
+                            const clipboardData = event.clipboardData || window.clipboardData;
+                            const pastedText = clipboardData.getData('text');
+                            scriptText.value = pastedText;
+                        }, 0);
+                        event.preventDefault();
+                    }
+                };
+
+                // 键盘快捷键
+                const handleKeyPress = (event) => {
+                    if (event.code === 'Space' && event.target.tagName !== 'TEXTAREA') {
+                        event.preventDefault();
+                        togglePlay();
+                    } else if (event.code === 'KeyR' && event.ctrlKey) {
+                        event.preventDefault();
+                        resetTeleprompter();
+                    } else if (event.code === 'KeyF' && event.ctrlKey) {
+                        event.preventDefault();
+                        toggleFullscreen();
+                    } else if (event.code === 'Escape' && isFullscreen.value) {
+                        event.preventDefault();
+                        isFullscreen.value = false;
+                    }
+                };
+
+                // 组件挂载后添加事件监听
+                onMounted(() => {
+                    document.addEventListener('keydown', handleKeyPress);
+                    
+                    // 添加示例文本
+                    scriptText.value = `欢迎使用AI口播提词器！🎉
+
+这是一个专为视频创作者设计的工具。帮助你告别录制时的卡顿和忘词尴尬。
+
+你可以调整滚动速度，匹配你的说话节奏。自定义字体大小，适应不同的录制距离。
+
+使用空格键快速暂停和播放。随时重置，重新开始。
+
+现在就试试吧！把这段文字替换成你自己的台词。开始你的精彩表演！🎭✨
+
+记住：自信是最好的提词器！💪`;
+                });
+
+                // 组件卸载时清理
+                onUnmounted(() => {
+                    stopSentencePlay();
+                    stopCountdown();
+                    document.removeEventListener('keydown', handleKeyPress);
+                });
+
+                return {
+                    scriptText,
+                    isPlaying,
+                    speed,
+                    fontSize,
+                    isFullscreen,
+                    currentSentenceIndex,
+                    sentences,
+                    sentenceDisplayTime,
+                    togglePlay,
+                    resetTeleprompter,
+                    toggleFullscreen,
+                    handleTextareaPaste,
+                    clearScript,
+                    isCountingDown,
+                    countdownNumber
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
